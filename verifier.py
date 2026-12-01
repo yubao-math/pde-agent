@@ -13,7 +13,14 @@ import math
 import numpy as np
 
 # 实测阶和理论阶允许差多少。太严会误杀，太松会放水。
-ORDER_TOL = 0.01
+# 0.5 的依据：一阶格式实测约 1.0，二阶约 2.0，两者相距 1.0，0.5 正好是中点。
+# 由于容差是"分类边界"而不是"精度指标"，再小就会误杀正确的二阶解。
+ORDER_TOL = 0.5
+
+# 拟合优度下限。光看阶数会放过"混合阶"格式（比如内部二阶、边界一阶，
+# 实测阶 1.6，仍在 0.5 的容差内）。这类解的误差不再是一条干净的直线，
+# 表现为 R² 明显偏低。实测：所有正确解 R² >= 0.999996。
+R2_MIN = 0.999
 
 
 def _load_arrays(workdir, n):
@@ -51,16 +58,30 @@ def compute_errors(task, workdir):
     return errors
 
 
-def fit_order(errors):
-    """用最细的三个网格点拟合 log(err) ~ -p * log(N)，返回 p。"""
+def fit_stats(errors):
+    """用最细的三个网格点拟合 log(err) ~ -p * log(N)。
+
+    返回 (p, R²)：
+        p    收敛阶
+        R²   拟合优度，衡量误差是不是一条干净的幂律。
+             = 1 完美；低于 R2_MIN 说明不同网格上的误差不在同一条直线上。
+    """
     ns = sorted(errors)
     if len(ns) < 3:
-        return float("nan")
+        return float("nan"), float("nan")
+
     use = ns[-3:]
-    xs = [math.log(n) for n in use]
-    ys = [math.log(errors[n] + 1e-300) for n in use]
-    slope = float(np.polyfit(xs, ys, 1)[0])
-    return -slope
+    xs = np.array([math.log(n) for n in use])
+    ys = np.array([math.log(errors[n] + 1e-300) for n in use])
+
+    slope, intercept = np.polyfit(xs, ys, 1)
+
+    pred = slope * xs + intercept
+    ss_res = float(np.sum((ys - pred) ** 2))
+    ss_tot = float(np.sum((ys - np.mean(ys)) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
+
+    return -float(slope), r2
 
 
 def verify(task, run):
@@ -73,6 +94,7 @@ def verify(task, run):
         "passed": False,
         "kind": "",
         "order": float("nan"),
+        "r2": float("nan"),
         "errors": {},
         "tol": tol,
         "message": "",
@@ -107,11 +129,12 @@ def verify(task, run):
         return out
 
     ns = sorted(errors)
-    out["order"] = fit_order(errors)
+    out["order"], out["r2"] = fit_stats(errors)
     finest = errors[ns[-1]]
     out["finest_error"] = finest
 
     order_ok = math.isfinite(out["order"]) and abs(out["order"] - task["target_order"]) <= ORDER_TOL
+    r2_ok = math.isfinite(out["r2"]) and out["r2"] >= R2_MIN
     error_ok = finest <= tol
 
     if not order_ok:
@@ -124,6 +147,9 @@ def verify(task, run):
         else:
             # 在收敛，只是阶数不够
             out["kind"] = "order"
+    elif not r2_ok:
+        # 阶数看着对，但误差不落在同一条直线上：混合阶
+        out["kind"] = "irregular"
     elif not error_ok:
         out["kind"] = "accuracy"
     else:
@@ -193,6 +219,15 @@ def diagnose(task, run, result):
             "等于在解另一个问题。请逐项核对：方程里的常数是否与题目一致、"
             "右端项 f 是否完整、边界值是否等于题目要求的值。"
             % result["order"]
+        )
+
+    if kind == "irregular":
+        return (
+            "收敛阶看着没问题（%.2f），但误差随网格的变化不是一条干净的直线"
+            "（拟合优度 R² = %.5f，低于 %.3f）。这说明离散格式里有阶数不一致的部分——"
+            "最常见的是内部点用了二阶格式、而边界处只做了一阶处理。"
+            "请检查两条边界上的离散是否也达到二阶。"
+            % (result["order"], result["r2"], R2_MIN)
         )
 
     if kind == "order":

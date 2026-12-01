@@ -64,6 +64,8 @@ def _describe(result):
         return "不收敛"
     if kind == "wrong_problem":
         return "解错了方程"
+    if kind == "irregular":
+        return "收敛不干净"
     if kind == "order":
         return "收敛阶不达标"
     if kind == "accuracy":
@@ -99,7 +101,7 @@ def solve_task(task, max_tries=None, verbose=True, bug_first=False):
         if verbose:
             print("   代码长度：%d 字符" % len(code))
 
-        run = run_solution(code, task["ns"], dim=task.get("dim", 1))
+        run = run_solution(code, task)
         result = verify(task, run)
         feedback = "" if result["passed"] else diagnose(task, run, result)
 
@@ -110,6 +112,7 @@ def solve_task(task, max_tries=None, verbose=True, bug_first=False):
                 "kind": result["kind"],
                 "passed": result["passed"],
                 "order": result["order"],
+                "r2": result["r2"],
                 "errors": result["errors"],
                 "feedback": feedback,
                 "workdir": str(run["workdir"]),
@@ -124,6 +127,8 @@ def solve_task(task, max_tries=None, verbose=True, bug_first=False):
                 print("   误差：%s" % "  ".join(parts))
             if result["kind"] == "order":
                 print("   实测阶：%.2f（理论 %d）" % (result["order"], task["target_order"]))
+            if result["kind"] == "irregular":
+                print("   实测阶：%.2f　拟合优度 R²：%.5f" % (result["order"], result["r2"]))
             if feedback:
                 print("   诊断：%s" % feedback)
 

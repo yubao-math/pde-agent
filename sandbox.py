@@ -52,8 +52,12 @@ def make_workdir() -> Path:
     return path
 
 
-def run_solution(code: str, ns: list, timeout: int = None, dim: int = 1) -> dict:
-    """执行用户代码，返回一个结果字典。 
+def run_solution(code: str, task: dict, timeout: int = None) -> dict:
+    """执行用户代码，返回一个结果字典。
+
+    参数直接收「任务字典」，而不是分开传 ns / dim ——
+    分开传的时候，调用方忘了传 dim 会让二维任务静默失败（拆包报错），
+    这种被默认值掩盖的坑，比多写一个参数贵得多。
 
     返回:
         ok        : bool，进程正常退出且写出了结果
@@ -63,6 +67,8 @@ def run_solution(code: str, ns: list, timeout: int = None, dim: int = 1) -> dict
         workdir   : Path，产物目录（verifier 从这里读 npz）
     """
     timeout = timeout or config.SANDBOX_TIMEOUT
+    ns = task["ns"]
+    dim = task.get("dim", 1)
     workdir = make_workdir()
 
     (workdir / "solution.py").write_text(code, encoding="utf-8")

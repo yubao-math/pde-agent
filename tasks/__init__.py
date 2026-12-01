@@ -13,5 +13,6 @@ import tasks.poisson1d
 import tasks.heat1d_bare  # noqa: F401  导入即注册
 import tasks.advection1d  # noqa: F401  导入即注册
 import tasks.poisson2d  # noqa: F401  导入即注册
+import tasks.burgers1d  # noqa: F401  导入即注册
 
 __all__ = ["TASKS", "get_task"]
